@@ -4443,6 +4443,11 @@ pub fn run_auto_gc_worker(config: &Config, retry_delay: std::time::Duration) {
             auto_gc_worker_sweep(config)
         })
         .flatten();
+    let freed = [&first, &second]
+        .into_iter()
+        .flatten()
+        .map(|stats| stats.bytes_freed)
+        .sum();
     // The later sweep's probe is the fresher account of what is held.
     let Some(last) = [second, first]
         .into_iter()
@@ -4452,7 +4457,7 @@ pub fn run_auto_gc_worker(config: &Config, retry_delay: std::time::Duration) {
         return;
     };
     match Store::open(config).and_then(|store| store.physical_size()) {
-        Ok(size) => crate::wrapper::record_auto_gc_outcome(config, size, last.bytes_held),
+        Ok(size) => crate::wrapper::record_auto_gc_outcome(config, size, last.bytes_held, freed),
         Err(e) => tracing::debug!("auto-gc: store size after the sweep unknown: {e:#}"),
     }
 }

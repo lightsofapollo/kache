@@ -4092,7 +4092,7 @@ fn upload_triggered_eviction_clears_the_backoff_once_the_store_fits() {
     config.max_size = 1000;
     let store = Store::open(&config).unwrap();
     put_upload_evict_entry(&store, dir.path(), "evictable", 1200, false);
-    crate::wrapper::record_auto_gc_outcome(&config, 1200, 0);
+    crate::wrapper::record_auto_gc_outcome(&config, 1200, 0, 0);
     crate::wrapper::expire_auto_gc_backoff_for_test(dir.path());
 
     Daemon::new(config).sweep_under_size_pressure().unwrap();
@@ -4190,7 +4190,7 @@ fn a_gc_hint_does_nothing_at_the_trigger_and_clears_the_backoff_once_the_store_f
     assert!(store.contains("at_the_trigger"));
 
     put_upload_evict_entry(&store, dir.path(), "x", 1, false);
-    crate::wrapper::record_auto_gc_outcome(&config, 1101, 0);
+    crate::wrapper::record_auto_gc_outcome(&config, 1101, 0, 0);
     crate::wrapper::expire_auto_gc_backoff_for_test(dir.path());
     assert!(daemon.handle_request_sync(&Request::GcHint).ok);
     assert!(!store.contains("at_the_trigger"));
@@ -4291,7 +4291,7 @@ fn periodic_gc_skips_its_size_pass_under_the_backoff_and_still_expires_by_age() 
     let mut config = test_config(dir.path());
     config.max_size = 1000;
     let store = seed_periodic_gc_store(&config, dir.path());
-    crate::wrapper::record_auto_gc_outcome(&config, store.physical_size().unwrap(), 0);
+    crate::wrapper::record_auto_gc_outcome(&config, store.physical_size().unwrap(), 0, 0);
 
     let daemon = Daemon::new(config);
     let policy = GcPolicy::Automatic { max_age_hours: 24 };
