@@ -422,13 +422,19 @@ fn read_auto_gc_backoff(cache_dir: &Path) -> Option<AutoGcBackoff> {
 /// The record after a sweep that left the store at `size_after`, `held` of
 /// it held by target directories. Back under the trigger once `budget` has
 /// left out what it leaves out of `held`, there is no backoff, and a record
-/// remains only to carry `held`. Otherwise the interval doubles, starting
-/// from the check interval, up to [`AUTO_GC_MAX_BACKOFF`].
+/// remains only to carry `held`. Still over it after a sweep that `freed`
+/// more than the slack, the next sweep comes after the check interval: that
+/// sweep stopped on a held figure the target directories have since let go
+/// of, and builds add more between two doubled waits than one sweep frees.
+/// Otherwise what is left is what no sweep frees (pinned, uploading or
+/// held), and the interval doubles, starting from the check interval, up to
+/// [`AUTO_GC_MAX_BACKOFF`].
 fn next_auto_gc_backoff(
     previous: Option<AutoGcBackoff>,
     now: u64,
     size_after: u64,
     held: u64,
+    freed: u64,
     max_size: u64,
     budget: HeldBytesBudget,
 ) -> Option<AutoGcBackoff> {
@@ -440,11 +446,15 @@ fn next_auto_gc_backoff(
             held,
         });
     }
-    let interval_secs = previous
-        .map_or(AUTO_GC_CHECK_INTERVAL.as_secs(), |b| b.interval_secs)
-        .max(AUTO_GC_CHECK_INTERVAL.as_secs())
-        .saturating_mul(2)
-        .min(AUTO_GC_MAX_BACKOFF.as_secs());
+    let interval_secs = if freed > max_size / 100 * AUTO_GC_SLACK_PERCENT {
+        AUTO_GC_CHECK_INTERVAL.as_secs()
+    } else {
+        previous
+            .map_or(AUTO_GC_CHECK_INTERVAL.as_secs(), |b| b.interval_secs)
+            .max(AUTO_GC_CHECK_INTERVAL.as_secs())
+            .saturating_mul(2)
+            .min(AUTO_GC_MAX_BACKOFF.as_secs())
+    };
     Some(AutoGcBackoff {
         since: now,
         interval_secs,
@@ -497,15 +507,18 @@ fn auto_gc_due_at(
 }
 
 /// Called by every automatic driver after a sweep that left the store at
-/// `size_after`, `held` bytes of it held by target directories: store the
-/// next backoff, or clear it once the store is back under the trigger.
-pub(crate) fn record_auto_gc_outcome(config: &Config, size_after: u64, held: u64) {
+/// `size_after`, `held` bytes of it held by target directories, having
+/// `freed` store bytes: store the next backoff, or clear it once the store
+/// is back under the trigger.
+pub(crate) fn record_auto_gc_outcome(config: &Config, size_after: u64, held: u64, freed: u64) {
     let path = auto_gc_backoff_path(&config.cache_dir);
+    tracing::info!("auto-gc: the sweep freed {freed} store bytes");
     let next = next_auto_gc_backoff(
         read_auto_gc_backoff(&config.cache_dir),
         unix_now_secs(),
         size_after,
         held,
+        freed,
         config.max_size,
         config.held_bytes_budget,
     );
